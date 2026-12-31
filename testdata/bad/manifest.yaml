@@ -1,0 +1,7 @@
+manifestVersion: 1
+name: "@kschwartz/gate-fixture-bad"
+version: "2026.12.31.1"
+description: "Gate fixture that must fail: no README, no license, no tests."
+visibility: public
+behaviors:
+  - probe.ts

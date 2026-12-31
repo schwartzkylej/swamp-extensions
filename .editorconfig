@@ -1,0 +1,8 @@
+# Stop the lookup here so a home-level editorconfig can't change deno fmt; CI has none.
+root = true
+
+[*]
+indent_style = space
+indent_size = 2
+end_of_line = lf
+insert_final_newline = true

@@ -1,0 +1,44 @@
+name: extensions
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensions-${{ github.ref }}
+  # Never cancel a main run mid-publish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SWAMP_API_KEY: ${{ secrets.SWAMP_API_KEY }}
+      SWAMP_NO_UPDATE_CHECK: "1"
+      SWAMP_NO_INBOX_NOTICE: "1"
+      GATE_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install swamp at the version .swamp.yaml pins
+        run: |
+          version=$(sed -n 's/^swampVersion: *//p' .swamp.yaml)
+          curl -fsSL https://swamp.club/install.sh | sh -s -- -V "$version"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Lint gate scripts
+        run: shellcheck scripts/*.sh
+
+      - name: Gate rejects a bad package
+        run: scripts/gate_test.sh
+
+      - name: Gate every package (and publish on main)
+        run: scripts/gate.sh ${{ github.event_name == 'push' && '--publish' || '' }}
