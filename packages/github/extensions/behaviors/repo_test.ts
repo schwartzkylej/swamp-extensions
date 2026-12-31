@@ -410,6 +410,70 @@ Deno.test("ensureRuleset keeps unmanaged rules and bypass actors on update", asy
   assertStringIncludes(logs, "required_approving_review_count");
 });
 
+Deno.test("ensureRuleset with no checks creates a pull-request-only ruleset", async () => {
+  const { context, getWrittenResources } = createModelTestContext({
+    globalArgs,
+  });
+  const args = { ...rulesetArgs, requiredChecks: [] };
+  let sent: Record<string, unknown> | undefined;
+  await withMockedFetch(
+    router({
+      [`GET ${LIST}&page=1`]: () => Response.json([]),
+      [`POST ${REPO}/rulesets`]: async (req) => {
+        sent = await req.json();
+        return Response.json({ id: 7, name: "protect-main" }, { status: 201 });
+      },
+    }),
+    () => behavior.methods.ensureRuleset.execute(args, context),
+  );
+  assert(sent);
+  const rules = sent.rules as Array<{ type: string }>;
+  assertEquals(rules.map((r) => r.type), [
+    "pull_request",
+    "non_fast_forward",
+    "deletion",
+  ]);
+  assertEquals(getWrittenResources()[0].data, { id: 7, ...args });
+});
+
+Deno.test("ensureRuleset with no checks keeps an existing check rule", async () => {
+  const { context } = createModelTestContext({ globalArgs });
+  const checks = {
+    type: "required_status_checks",
+    parameters: {
+      strict_required_status_checks_policy: true,
+      required_status_checks: [{ context: "ci" }],
+    },
+  };
+  let sent: Record<string, unknown> | undefined;
+  await withMockedFetch(
+    router({
+      [`GET ${LIST}&page=1`]: () =>
+        Response.json([{ id: 9, name: "protect-main" }]),
+      [`GET ${REPO}/rulesets/9`]: () =>
+        Response.json({ id: 9, target: "branch", rules: [checks] }),
+      [`PUT ${REPO}/rulesets/9`]: async (req) => {
+        sent = await req.json();
+        return Response.json({ id: 9, name: "protect-main" });
+      },
+    }),
+    () =>
+      behavior.methods.ensureRuleset.execute(
+        { ...rulesetArgs, requiredChecks: [] },
+        context,
+      ),
+  );
+  assert(sent);
+  const rules = sent.rules as Array<{ type: string; parameters?: unknown }>;
+  assertEquals(rules.map((r) => r.type), [
+    "pull_request",
+    "non_fast_forward",
+    "deletion",
+    "required_status_checks",
+  ]);
+  assertEquals(rules[3], checks);
+});
+
 Deno.test("ensureRuleset refuses a same-named tag ruleset and changes nothing", async () => {
   const { context, getWrittenResources } = createModelTestContext({
     globalArgs,
