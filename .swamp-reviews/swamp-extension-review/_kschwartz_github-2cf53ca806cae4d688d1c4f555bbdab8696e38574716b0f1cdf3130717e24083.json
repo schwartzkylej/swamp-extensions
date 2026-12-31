@@ -1,0 +1,82 @@
+{
+  "extension": "@kschwartz/github",
+  "version": "2026.12.31.1",
+  "reviewedAt": "2026-12-31T17:08:01Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "token and setSecret value are .meta({sensitive:true}); token only sent as a Bearer header; value only leaves sealed; never logged or written (tested)"
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "info on entry and completion of every method with structured placeholders; no secrets in log properties"
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "throws before writeResource; errors name method, path, HTTP status, GitHub message and errors[] details, plus Retry-After when sent; no broad catch. Minor: a malformed GitHub body surfaces as a raw ZodError"
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "13 tests with createModelTestContext + withMockedFetch: success and failure for all four methods, visibility-mismatch throw, sealed value round-trips via crypto_box_seal_open and never appears in written data, logs or URLs, ruleset pagination, secret-name validation"
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "ensure reuses an existing repo; setSecret is a PUT; ensureRuleset matches by name then PUTs. An interrupted run leaves remote state the next run finds and records. No automatic retry on 429/5xx; status and Retry-After are surfaced for the caller"
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "endpoints, bodies and required rule parameters checked against docs.github.com REST 2026-03-10 (repos, actions/secrets, repos/rules) and GitHub encrypting-secrets guide; responses parsed with zod; ruleset list paginated with per_page=100 and includes_parents=false"
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "every response body is consumed; context.signal passed to fetch; ruleset IDs recorded for later updates"
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README and tests use example-user/example-repo, a fake token string and <item title>/<field> placeholders; no real IDs, hosts or IPs"
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "plain z.object everywhere, no passthrough; GitHub response schemas strip unknown fields"
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "repo, secret and ruleset specs: lifetime infinite, garbageCollection 10"
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "converge-only by design: ensure/setSecret/ensureRuleset create or update, sync refreshes repo. No delete for repos, secrets or rulesets on purpose; README says to delete on GitHub"
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "na",
+      "note": "arguments are zod-validated (owner, repo, secret and ruleset names) and each mutating method starts with a read that fails before any write, so a check would duplicate that call"
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "repo -> repo, secret -> secret-<NAME> (upper-cased), ruleset -> ruleset-<name> with a filesystem-safe name regex; no cross-spec collisions"
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "no method reads stored state; sync reads live GitHub using owner/name from global arguments"
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "na",
+      "note": "initial version 2026.12.31.1; no earlier typeVersion to upgrade from"
+    }
+  ]
+}
