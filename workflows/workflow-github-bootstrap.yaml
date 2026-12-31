@@ -1,0 +1,39 @@
+id: 30099889-74f6-449b-b609-2baee217a20a
+name: github-bootstrap
+description: Create the public GitHub repo and give CI its swamp-club token
+tags: {}
+vaults: [onepassword]
+jobs:
+  - name: main
+    description: Ensure the repo exists, then set the Actions secret the gate needs
+    steps:
+      - name: ensure
+        description: Create schwartzkylej/swamp-extensions as a public repo if it is missing
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: ensure
+          inputs:
+            visibility: public
+            description: Personal swamp extensions, published to @kschwartz
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+      - name: set-swamp-api-key
+        description: Store the @kschwartz push token as the SWAMP_API_KEY Actions secret
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: setSecret
+          inputs:
+            name: SWAMP_API_KEY
+            value: ${{ vault.get(onepassword, "swamp-extensions-ci/credential") }}
+        dependsOn:
+          - step: ensure
+            condition:
+              type: succeeded
+        weight: 0
+        allowFailure: false
+    dependsOn: []
+    weight: 0
+version: 1
