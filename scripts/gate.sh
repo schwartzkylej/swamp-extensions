@@ -25,7 +25,12 @@ if (($# == 0)); then
 fi
 export SWAMP_REPO_DIR=$root
 export SWAMP_EXTENSION_REVIEW_DIR=${SWAMP_EXTENSION_REVIEW_DIR:-$root/.swamp-reviews}
-deno=$(swamp doctor extensions --json | jq -r .denoPath)
+# doctor exits 1 on findings the gate doesn't need (a fresh clone lacks pulled extensions); only denoPath matters.
+deno=$(swamp doctor extensions --json | jq -r '.denoPath // empty') || true
+if [[ ! -x $deno ]]; then
+  echo "swamp doctor extensions gave no runnable denoPath (got '$deno')" >&2
+  exit 1
+fi
 base=${GATE_BASE:-}
 
 failures=()
