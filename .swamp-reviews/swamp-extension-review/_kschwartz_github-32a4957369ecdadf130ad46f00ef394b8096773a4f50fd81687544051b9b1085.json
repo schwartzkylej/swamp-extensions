@@ -1,7 +1,7 @@
 {
   "extension": "@kschwartz/github",
-  "version": "2026.12.31.1",
-  "reviewedAt": "2026-12-31T20:08:51Z",
+  "version": "2026.12.31.2",
+  "reviewedAt": "2026-12-31T22:10:00Z",
   "dimensions": [
     {
       "id": "credentials-secrets",
@@ -11,7 +11,7 @@
     {
       "id": "logging-quality",
       "verdict": "pass",
-      "note": "info on entry and completion with structured placeholders. Review fix: ensureRuleset now logs the previous managed rules and branch condition it replaces, besides the unmanaged rule types it keeps; ensureEnvironment logs removed and added branch policies"
+      "note": "info on entry and completion with structured placeholders. Review fix: ensureRuleset now logs the previous managed rules and branch condition it replaces, besides the unmanaged rule types it keeps; ensureEnvironment logs removed and added branch policies 2026.12.31.2: with no checks, the replace log lists three managed types and the kept-rules log names an existing required_status_checks rule."
     },
     {
       "id": "error-handling",
@@ -21,17 +21,17 @@
     {
       "id": "testing-completeness",
       "verdict": "pass",
-      "note": "21 tests with createModelTestContext + withMockedFetch: tag-target refusal, unmanaged rules and bypass actors kept, bypass actors not invented when GitHub omits them, refs/ and glob branch rejection, environment create, branch-policy convergence, reviewer and wait-timer carry-over, branch-policy pagination, part-way failure writes no record, environment secret sealed with the environment key. Review fix: added the pagination, part-way failure and missing-bypass cases"
+      "note": "21 tests with createModelTestContext + withMockedFetch: tag-target refusal, unmanaged rules and bypass actors kept, bypass actors not invented when GitHub omits them, refs/ and glob branch rejection, environment create, branch-policy convergence, reviewer and wait-timer carry-over, branch-policy pagination, part-way failure writes no record, environment secret sealed with the environment key. Review fix: added the pagination, part-way failure and missing-bypass cases 2026.12.31.2: 23 tests; added empty-checks create (PR-only body, record holds []) and empty-checks update (an existing check rule goes back verbatim)."
     },
     {
       "id": "idempotency-resilience",
       "verdict": "pass",
-      "note": "all methods converge. ensureEnvironment PUTs only when the policy is not already custom, removes extra policies before adding missing ones, so a failure part-way leaves fewer branches allowed. Nothing guards the window between the ruleset GET and PUT; no automatic retry on 429/5xx"
+      "note": "all methods converge. ensureEnvironment PUTs only when the policy is not already custom, removes extra policies before adding missing ones, so a failure part-way leaves fewer branches allowed. Nothing guards the window between the ruleset GET and PUT; no automatic retry on 429/5xx 2026.12.31.2: an empty requiredChecks treats the check rule as unmanaged, so re-runs converge and a hand-added check rule survives. Moving from [gate] to [] leaves the old check rule in place by design (README says so); clearing checks needs a GitHub edit."
     },
     {
       "id": "api-contracts",
       "verdict": "pass",
-      "note": "paths and bodies checked against docs.github.com REST 2026-03-10 (repos/rules, deployments/environments, deployments/branch-policies, actions/secrets) and the fine-grained token permissions page. Docs do not say omitted PUT fields are kept, so bypass_actors and environment reviewers/wait timer are sent back explicitly; when GitHub omits bypass_actors (no write access, or presumably none) the PUT omits them too. Review fix: deployment_branch_policy parsed as nullish. Accepted: required checks are not tied to an integration_id (pre-existing; anyone with statuses:write could satisfy them)"
+      "note": "paths and bodies checked against docs.github.com REST 2026-03-10 (repos/rules, deployments/environments, deployments/branch-policies, actions/secrets) and the fine-grained token permissions page. Docs do not say omitted PUT fields are kept, so bypass_actors and environment reviewers/wait timer are sent back explicitly; when GitHub omits bypass_actors (no write access, or presumably none) the PUT omits them too. Review fix: deployment_branch_policy parsed as nullish. Accepted: required checks are not tied to an integration_id (pre-existing; anyone with statuses:write could satisfy them) 2026.12.31.2: a ruleset with no required_status_checks rule is valid; the rules array is any subset of rule types."
     },
     {
       "id": "resource-management",
@@ -46,7 +46,7 @@
     {
       "id": "schema-strictness",
       "verdict": "pass",
-      "note": "resource and argument schemas are plain z.object; looseObject only parses GitHub ruleset rules so unmanaged rules go back verbatim"
+      "note": "resource and argument schemas are plain z.object; looseObject only parses GitHub ruleset rules so unmanaged rules go back verbatim 2026.12.31.2: requiredChecks is z.array(z.string().min(1)).default([]); still a plain z.object."
     },
     {
       "id": "lifetime-gc",
@@ -76,7 +76,7 @@
     {
       "id": "version-upgrades",
       "verdict": "na",
-      "note": "2026.12.31.1 was never published (dry run reports no published version); global arguments unchanged"
+      "note": "behavior version and global arguments unchanged in 2026.12.31.2; ruleset records may now hold requiredChecks [], which the schema already allows, so no upgrade entry is needed"
     }
   ]
 }

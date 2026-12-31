@@ -7,7 +7,7 @@ holds a repository's owner, name and token once, and gives you five methods:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ensure`            | Creates the repository if it is missing. If it exists with a different visibility, the method fails: it never changes visibility.                                                                                                                 |
 | `setSecret`         | Creates or updates a GitHub Actions secret, in the repository or, with `environment`, in a deployment environment. The value is sealed with GitHub's public key before it is sent, and only the secret's name and the time it was set are stored. |
-| `ensureRuleset`     | Creates or updates a branch ruleset, matched by name, that requires a pull request and the status checks you list, and blocks force-pushes and deletion of the branch. Other rules in the ruleset are kept.                                       |
+| `ensureRuleset`     | Creates or updates a branch ruleset, matched by name, that requires a pull request and any status checks you list, and blocks force-pushes and deletion of the branch. Other rules in the ruleset are kept.                                       |
 | `ensureEnvironment` | Creates or updates a deployment environment that only the branches you list can deploy to, adding and removing branch policies to match.                                                                                                          |
 | `sync`              | Reads the repository again and refreshes the stored `repo` record. It changes nothing on GitHub.                                                                                                                                                  |
 
@@ -97,6 +97,9 @@ url: ${{ data.latest("my-repo", "repo").attributes.htmlUrl }}
   rules, such as a higher approval count, are overwritten. It refuses to touch a
   same-named ruleset that targets tags or pushes. Rulesets inherited from an
   organization are never matched or changed.
+- `requiredChecks` may be empty or left out, for a repository with no CI yet.
+  The ruleset then requires only a pull request, and a status check rule
+  already in it is kept as it is rather than replaced.
 - `ensureEnvironment` sets the environment's deployment branch policy to
   "selected branches" only when it is not already, and then keeps the reviewers
   and wait timer it had. It then deletes every branch or tag policy not in

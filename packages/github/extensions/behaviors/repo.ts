@@ -96,8 +96,8 @@ const EnsureRulesetArgs = z.object({
     "Ruleset name: letters, digits, hyphens and underscores",
   ),
   branch: BranchName.describe("Branch to protect, such as main"),
-  requiredChecks: z.array(z.string().min(1)).min(1).describe(
-    "Status check contexts that must pass before a merge",
+  requiredChecks: z.array(z.string().min(1)).default([]).describe(
+    "Status check contexts that must pass before a merge; empty leaves any existing check rule as it is",
   ),
 });
 
@@ -407,13 +407,17 @@ export const behavior = {
     },
     ensureRuleset: {
       description:
-        "Create or update a branch ruleset requiring a pull request and status checks, blocking force-push and deletion; other rules are kept",
+        "Create or update a branch ruleset requiring a pull request and any listed status checks, blocking force-push and deletion; other rules are kept",
       arguments: EnsureRulesetArgs,
       execute: async (
         args: z.infer<typeof EnsureRulesetArgs>,
         ctx: Context,
       ) => {
         const { name, branch, requiredChecks } = args;
+        // With no checks listed, the check rule is not ours: leave it as it is.
+        const managed = requiredChecks.length > 0
+          ? MANAGED_RULES
+          : MANAGED_RULES.filter((t) => t !== "required_status_checks");
         ctx.logger.info("Ensuring ruleset {name} on {branch}", {
           name,
           branch,
@@ -447,7 +451,7 @@ export const behavior = {
             },
             { type: "non_fast_forward" },
             { type: "deletion" },
-          ],
+          ].filter((r) => managed.includes(r.type)),
         };
         const existing = await findRuleset(ctx, name);
         let saved;
@@ -460,9 +464,7 @@ export const behavior = {
                 "ensureRuleset changes only branch rulesets: pick another name.",
             );
           }
-          const kept = live.rules.filter((r) =>
-            !MANAGED_RULES.includes(r.type)
-          );
+          const kept = live.rules.filter((r) => !managed.includes(r.type));
           if (kept.length > 0) {
             ctx.logger.info("Keeping unmanaged rules in {name}: {types}", {
               name,
@@ -473,10 +475,10 @@ export const behavior = {
             "Replacing {name}'s branch condition and rules {types}; they were {previous}",
             {
               name,
-              types: MANAGED_RULES.join(", "),
+              types: managed.join(", "),
               previous: JSON.stringify({
                 conditions: live.conditions,
-                rules: live.rules.filter((r) => MANAGED_RULES.includes(r.type)),
+                rules: live.rules.filter((r) => managed.includes(r.type)),
               }),
             },
           );
