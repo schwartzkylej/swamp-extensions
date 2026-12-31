@@ -68,6 +68,23 @@ for pkg in "$@"; do
     fail "$pkg" "grade $grade, want A; not earned: $(jq -c '[.factors[]? | select(.status != "earned" and .status != "provisional") | .id]' <<<"$q")"
   fi
 
+  # Deno tests can pass while the bundle swamp publishes crashes on load, so import each packaged bundle.
+  tarball=$root/.swamp/cache/packages/$(jq -r '.cacheHash // "none"' <<<"$q")/extension.tar.gz
+  if [[ ! -f $tarball ]]; then
+    fail "$pkg" "quality left no packaged tarball at $tarball"
+  else
+    unpacked=$(mktemp -d)
+    tar -xzf "$tarball" -C "$unpacked"
+    for bundle in "$unpacked"/extension/*bundles/*.js; do
+      [[ -f $bundle ]] || continue
+      # Bundles read zod from a global that swamp sets.
+      if ! err=$(NO_COLOR=1 "$deno" eval --no-lock "globalThis.__swamp_zod = await import('npm:zod@4'); await import('file://$bundle');" 2>&1 >/dev/null); then
+        fail "$pkg" "bundle ${bundle##*/} fails to load: $(grep -m1 Error <<<"$err")"
+      fi
+    done
+    rm -rf "$unpacked"
+  fi
+
   v=$(swamp extension version --manifest "$m" --json)
   names[$pkg]=$(jq -r '.extensionName // ""' <<<"$v")
   if [[ -z ${names[$pkg]} ]]; then

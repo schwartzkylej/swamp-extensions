@@ -35,6 +35,11 @@ cp -R testdata/bad "$tmp/bad"
 sed -i.orig -E 's/^version:.*/version: "2026.12.31.1"  # trailing comment/' "$tmp/bad/manifest.yaml"
 expect_fail "an unparseable version" "can't read a CalVer version" -- "$tmp/bad"
 
+# A bundle that throws when swamp loads it must fail, though deno check passes.
+cp -R testdata/bad "$tmp/unloadable"
+printf 'setTimeout(() => {\n  throw new Error("load failure");\n});\n' >>"$tmp/unloadable/extensions/behaviors/probe.ts"
+expect_fail "a bundle that fails to load" "bundle probe.js fails to load" "load failure" -- "$tmp/unloadable"
+
 # A published version with no publish tag must fail; stub the registry to say it's published.
 real=$(command -v swamp)
 mkdir "$tmp/bin"

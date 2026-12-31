@@ -10,7 +10,7 @@
  * @module
  */
 import { z } from "npm:zod@4";
-import sodium from "npm:libsodium-wrappers@0.7.15";
+import sodium from "npm:libsodium-wrappers@0.8.4";
 
 const API = "https://api.github.com";
 const API_VERSION = "2026-03-10";

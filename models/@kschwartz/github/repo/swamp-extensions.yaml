@@ -7,5 +7,5 @@ tags: {}
 globalArguments:
   owner: schwartzkylej
   name: swamp-extensions
-  token: '${{ vault.get(onepassword, "Github CLI Token/token") }}'
+  token: '${{ vault.get(onepassword, "swamp-extensions-github/credential") }}'
 methods: {}

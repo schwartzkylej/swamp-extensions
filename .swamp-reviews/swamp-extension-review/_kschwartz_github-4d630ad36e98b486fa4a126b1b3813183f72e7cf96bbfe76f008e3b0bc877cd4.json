@@ -1,12 +1,12 @@
 {
   "extension": "@kschwartz/github",
   "version": "2026.12.31.1",
-  "reviewedAt": "2026-12-31T20:03:53Z",
+  "reviewedAt": "2026-12-31T20:08:51Z",
   "dimensions": [
     {
       "id": "credentials-secrets",
       "verdict": "pass",
-      "note": "token and secret value are .meta({sensitive:true}); token only in the Authorization header; value leaves only sealed (repo or environment public key) and is never logged or written (tested for both paths)"
+      "note": "token and secret value are .meta({sensitive:true}); token only in the Authorization header; value leaves only sealed (repo or environment public key) and is never logged or written (tested for both paths). Re-review of the only change since: libsodium-wrappers pinned to 0.8.4 (published 2026-04-19); 0.7.15 crashed on load in the swamp bundle (__dirname) and 0.8.0-0.8.2 failed sodium init there. 0.8.4 loads in the packaged bundle and the seal round-trip tests pass; its libsodium dependency is the range ^0.8.0."
     },
     {
       "id": "logging-quality",
