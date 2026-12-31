@@ -67,9 +67,11 @@ for pkg in "$@"; do
     continue
   fi
 
-  d=$(swamp extension push "$m" --dry-run --json) || true
-  if ! jq -e '.status == "dry_run" and (.unresolvedWarnings | length) == 0' <<<"$d" >/dev/null; then
-    fail "$pkg" "dry run: $(jq -c '{status, errors, unresolved: [.unresolvedWarnings[]?.ruleId], failedChecks: [.registryChecks[]? | select(.status == "failed") | .name]}' <<<"$d")"
+  # A failed registry check exits non-zero with the same status, so check both.
+  rc=0
+  d=$(swamp extension push "$m" --dry-run --json) || rc=$?
+  if ((rc != 0)) || ! jq -e '.status == "dry_run" and (.unresolvedWarnings | length) == 0' <<<"$d" >/dev/null; then
+    fail "$pkg" "dry run (exit $rc): $(jq -c '{status, errors, unresolved: [.unresolvedWarnings[]?.ruleId], failedChecks: [.registryChecks[]? | select(.status == "failed") | .name]}' <<<"$d" 2>/dev/null || echo "$d")"
   fi
   to_publish+=("$pkg")
 done
