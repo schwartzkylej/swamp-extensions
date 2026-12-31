@@ -8,7 +8,7 @@ import {
   createModelTestContext,
   withMockedFetch,
 } from "jsr:@swamp-club/swamp-testing@0.20261229.102";
-import sodium from "npm:libsodium-wrappers@0.9.0";
+import sodium from "npm:libsodium-wrappers@0.7.15";
 import { behavior } from "./repo.ts";
 
 const TOKEN = "test-token-not-real";
@@ -200,6 +200,48 @@ Deno.test("setSecret seals the value and records only name and time", async () =
   assert(calls.every((c) => !c.url.includes(value)));
 });
 
+Deno.test("setSecret with an environment seals with that environment's key", async () => {
+  await sodium.ready;
+  const keys = sodium.crypto_box_keypair();
+  const variant = sodium.base64_variants.ORIGINAL;
+  const value = "env-secret-value-for-test";
+  const ENV = `${REPO}/environments/Publish/secrets`;
+  const { context, getWrittenResources } = createModelTestContext({
+    globalArgs,
+  });
+  let put: { encrypted_value: string; key_id: string } | undefined;
+  await withMockedFetch(
+    router({
+      [`GET ${ENV}/public-key`]: () =>
+        Response.json({
+          key_id: "env-key",
+          key: sodium.to_base64(keys.publicKey, variant),
+        }),
+      [`PUT ${ENV}/SWAMP_API_KEY`]: async (req) => {
+        put = await req.json();
+        return new Response(null, { status: 201 });
+      },
+    }),
+    () =>
+      behavior.methods.setSecret.execute(
+        { name: "SWAMP_API_KEY", value, environment: "Publish" },
+        context,
+      ),
+  );
+  assert(put);
+  assertEquals(put.key_id, "env-key");
+  const opened = sodium.crypto_box_seal_open(
+    sodium.from_base64(put.encrypted_value, variant),
+    keys.publicKey,
+    keys.privateKey,
+  );
+  assertEquals(sodium.to_string(opened), value);
+  const [written] = getWrittenResources();
+  assertEquals(written.name, "secret-publish-SWAMP_API_KEY");
+  assertEquals(written.data.environment, "Publish");
+  assert(!JSON.stringify(getWrittenResources()).includes(value));
+});
+
 Deno.test("setSecret fails before writing when the public key is unavailable", async () => {
   const { context, getWrittenResources } = createModelTestContext({
     globalArgs,
@@ -232,6 +274,9 @@ Deno.test("setSecret rejects names GitHub does not allow", () => {
   assert(!schema.safeParse({ name: "1BAD", value: "x" }).success);
   assert(!schema.safeParse({ name: "A/B", value: "x" }).success);
   assert(schema.safeParse({ name: "DEPLOY_KEY", value: "x" }).success);
+  assert(
+    !schema.safeParse({ name: "A", value: "x", environment: "a/b" }).success,
+  );
 });
 
 const rulesetArgs = {
@@ -287,18 +332,118 @@ Deno.test("ensureRuleset updates a ruleset found on a later page", async () => {
     id: 100 + i,
     name: `r${i}`,
   }));
+  let sent: Record<string, unknown> | undefined;
   const { calls } = await withMockedFetch(
     router({
       [`GET ${LIST}&page=1`]: () => Response.json(fullPage),
       [`GET ${LIST}&page=2`]: () =>
         Response.json([{ id: 9, name: "protect-main" }]),
-      [`PUT ${REPO}/rulesets/9`]: () =>
-        Response.json({ id: 9, name: "protect-main" }),
+      [`GET ${REPO}/rulesets/9`]: () =>
+        Response.json({ id: 9, target: "branch", rules: [] }),
+      [`PUT ${REPO}/rulesets/9`]: async (req) => {
+        sent = await req.json();
+        return Response.json({ id: 9, name: "protect-main" });
+      },
     }),
     () => behavior.methods.ensureRuleset.execute(rulesetArgs, context),
   );
-  assertEquals(calls.map((c) => c.method), ["GET", "GET", "PUT"]);
+  assertEquals(calls.map((c) => c.method), ["GET", "GET", "GET", "PUT"]);
+  assert(sent && !("bypass_actors" in sent));
   assertEquals(getWrittenResources()[0].data.id, 9);
+});
+
+Deno.test("ensureRuleset keeps unmanaged rules and bypass actors on update", async () => {
+  const { context, getLogs } = createModelTestContext({ globalArgs });
+  const signatures = { type: "required_signatures" };
+  const history = { type: "required_linear_history" };
+  const bypass = [{
+    actor_id: 5,
+    actor_type: "Integration",
+    bypass_mode: "always",
+  }];
+  let sent: Record<string, unknown> | undefined;
+  await withMockedFetch(
+    router({
+      [`GET ${LIST}&page=1`]: () =>
+        Response.json([{ id: 9, name: "protect-main" }]),
+      [`GET ${REPO}/rulesets/9`]: () =>
+        Response.json({
+          id: 9,
+          target: "branch",
+          rules: [
+            { type: "deletion" },
+            signatures,
+            {
+              type: "pull_request",
+              parameters: { required_approving_review_count: 2 },
+            },
+            history,
+          ],
+          bypass_actors: bypass,
+        }),
+      [`PUT ${REPO}/rulesets/9`]: async (req) => {
+        sent = await req.json();
+        return Response.json({ id: 9, name: "protect-main" });
+      },
+    }),
+    () => behavior.methods.ensureRuleset.execute(rulesetArgs, context),
+  );
+  assert(sent);
+  const rules = sent.rules as Array<{ type: string; parameters?: unknown }>;
+  assertEquals(rules.map((r) => r.type), [
+    "pull_request",
+    "required_status_checks",
+    "non_fast_forward",
+    "deletion",
+    "required_signatures",
+    "required_linear_history",
+  ]);
+  assertEquals(
+    (rules[0].parameters as Record<string, unknown>)
+      .required_approving_review_count,
+    0,
+  );
+  assertEquals(sent.bypass_actors, bypass);
+  const logs = JSON.stringify(getLogs());
+  assertStringIncludes(logs, "required_signatures, required_linear_history");
+  // The overwritten approval count is logged.
+  assertStringIncludes(logs, "required_approving_review_count");
+});
+
+Deno.test("ensureRuleset refuses a same-named tag ruleset and changes nothing", async () => {
+  const { context, getWrittenResources } = createModelTestContext({
+    globalArgs,
+  });
+  const { calls } = await withMockedFetch(
+    router({
+      [`GET ${LIST}&page=1`]: () =>
+        Response.json([{ id: 9, name: "protect-main" }]),
+      [`GET ${REPO}/rulesets/9`]: () =>
+        Response.json({ id: 9, target: "tag", rules: [{ type: "deletion" }] }),
+    }),
+    () =>
+      assertRejects(
+        () => behavior.methods.ensureRuleset.execute(rulesetArgs, context),
+        Error,
+        "targets tag, not branch",
+      ),
+  );
+  assertEquals(calls.map((c) => c.method), ["GET", "GET"]);
+  assertEquals(getWrittenResources(), []);
+});
+
+Deno.test("branch arguments reject full refs", () => {
+  const ruleset = behavior.methods.ensureRuleset.arguments.safeParse({
+    ...rulesetArgs,
+    branch: "refs/heads/main",
+  });
+  assert(!ruleset.success);
+  assertStringIncludes(ruleset.error.message, "short branch name");
+  const env = behavior.methods.ensureEnvironment.arguments;
+  assert(!env.safeParse({ name: "p", branches: ["refs/heads/dev"] }).success);
+  assert(!env.safeParse({ name: "p", branches: ["*"] }).success);
+  assert(!env.safeParse({ name: "p", branches: ["release/*"] }).success);
+  assert(env.safeParse({ name: "p", branches: ["release/v1"] }).success);
 });
 
 Deno.test("ensureRuleset surfaces GitHub's validation errors", async () => {
@@ -352,5 +497,178 @@ Deno.test("sync throws when the repo is gone", async () => {
         "was not found (HTTP 404)",
       ),
   );
+  assertEquals(getWrittenResources(), []);
+});
+
+const ENV = `${REPO}/environments/Publish`;
+const POLICIES = `${ENV}/deployment-branch-policies`;
+const customPolicy = {
+  protected_branches: false,
+  custom_branch_policies: true,
+};
+
+Deno.test("ensureEnvironment creates a missing environment for the branches", async () => {
+  const { context, getWrittenResources } = createModelTestContext({
+    globalArgs,
+  });
+  let created: unknown;
+  const added: unknown[] = [];
+  await withMockedFetch(
+    router({
+      [`GET ${ENV}`]: notFound,
+      [`PUT ${ENV}`]: async (req) => {
+        created = await req.json();
+        return Response.json({ name: "publish" });
+      },
+      [`GET ${POLICIES}?per_page=100&page=1`]: () =>
+        Response.json({ total_count: 0, branch_policies: [] }),
+      [`POST ${POLICIES}`]: async (req) => {
+        added.push(await req.json());
+        return Response.json({ id: 1 });
+      },
+    }),
+    () =>
+      behavior.methods.ensureEnvironment.execute(
+        { name: "Publish", branches: ["main", "main"] },
+        context,
+      ),
+  );
+  assertEquals(created, { deployment_branch_policy: customPolicy });
+  assertEquals(added, [{ name: "main", type: "branch" }]);
+  const [written] = getWrittenResources();
+  assertEquals(written.specName, "environment");
+  assertEquals(written.name, "environment-publish");
+  assertEquals(written.data, { name: "Publish", branches: ["main"] });
+});
+
+Deno.test("ensureEnvironment converges the branch policies", async () => {
+  const { context, getLogs } = createModelTestContext({ globalArgs });
+  const added: unknown[] = [];
+  const { calls } = await withMockedFetch(
+    router({
+      [`GET ${ENV}`]: () =>
+        Response.json({
+          name: "publish",
+          protection_rules: [{ type: "branch_policy" }],
+          deployment_branch_policy: customPolicy,
+        }),
+      [`GET ${POLICIES}?per_page=100&page=1`]: () =>
+        Response.json({
+          total_count: 3,
+          branch_policies: [
+            { id: 1, name: "main", type: "branch" },
+            { id: 2, name: "dev", type: "branch" },
+            { id: 3, name: "main", type: "tag" },
+          ],
+        }),
+      [`DELETE ${POLICIES}/2`]: () => new Response(null, { status: 204 }),
+      [`DELETE ${POLICIES}/3`]: () => new Response(null, { status: 204 }),
+      [`POST ${POLICIES}`]: async (req) => {
+        added.push(await req.json());
+        return Response.json({ id: 4 });
+      },
+    }),
+    () =>
+      behavior.methods.ensureEnvironment.execute(
+        { name: "Publish", branches: ["main", "release"] },
+        context,
+      ),
+  );
+  // Already custom: the environment itself is not rewritten.
+  assert(!calls.some((c) => c.method === "PUT"));
+  assertEquals(calls.map((c) => c.method), [
+    "GET",
+    "GET",
+    "DELETE",
+    "DELETE",
+    "POST",
+  ]);
+  assertEquals(added, [{ name: "release", type: "branch" }]);
+  const logs = JSON.stringify(getLogs());
+  assertStringIncludes(logs, "branch:dev, tag:main");
+  assertStringIncludes(logs, "release");
+});
+
+Deno.test("ensureEnvironment keeps reviewers and wait timer when switching policy", async () => {
+  const { context } = createModelTestContext({ globalArgs });
+  let updated: unknown;
+  await withMockedFetch(
+    router({
+      [`GET ${ENV}`]: () =>
+        Response.json({
+          name: "publish",
+          protection_rules: [
+            { id: 1, type: "wait_timer", wait_timer: 30 },
+            {
+              id: 2,
+              type: "required_reviewers",
+              prevent_self_review: true,
+              reviewers: [
+                { type: "User", reviewer: { id: 11, login: "someone" } },
+                { type: "Team", reviewer: { id: 22, slug: "ops" } },
+              ],
+            },
+          ],
+          deployment_branch_policy: null,
+        }),
+      [`PUT ${ENV}`]: async (req) => {
+        updated = await req.json();
+        return Response.json({ name: "publish" });
+      },
+      [`GET ${POLICIES}?per_page=100&page=1`]: () =>
+        Response.json({
+          total_count: 1,
+          branch_policies: [{ id: 1, name: "main", type: "branch" }],
+        }),
+    }),
+    () =>
+      behavior.methods.ensureEnvironment.execute(
+        { name: "Publish", branches: ["main"] },
+        context,
+      ),
+  );
+  assertEquals(updated, {
+    deployment_branch_policy: customPolicy,
+    wait_timer: 30,
+    reviewers: [{ type: "User", id: 11 }, { type: "Team", id: 22 }],
+    prevent_self_review: true,
+  });
+});
+
+Deno.test("ensureEnvironment reads every page and records nothing when a change fails", async () => {
+  const { context, getWrittenResources } = createModelTestContext({
+    globalArgs,
+  });
+  const fullPage = Array.from({ length: 100 }, (_, i) => ({
+    id: 100 + i,
+    name: `old-${i}`,
+    type: "branch",
+  }));
+  const { calls } = await withMockedFetch(
+    router({
+      [`GET ${ENV}`]: () =>
+        Response.json({ deployment_branch_policy: customPolicy }),
+      [`GET ${POLICIES}?per_page=100&page=1`]: () =>
+        Response.json({ total_count: 101, branch_policies: fullPage }),
+      [`GET ${POLICIES}?per_page=100&page=2`]: () =>
+        Response.json({
+          total_count: 101,
+          branch_policies: [{ id: 1, name: "main", type: "branch" }],
+        }),
+      [`DELETE ${POLICIES}/100`]: () =>
+        Response.json({ message: "Must have admin rights" }, { status: 403 }),
+    }),
+    () =>
+      assertRejects(
+        () =>
+          behavior.methods.ensureEnvironment.execute(
+            { name: "Publish", branches: ["main"] },
+            context,
+          ),
+        Error,
+        "HTTP 403: Must have admin rights",
+      ),
+  );
+  assert(calls.some((c) => c.url.endsWith("page=2")));
   assertEquals(getWrittenResources(), []);
 });
