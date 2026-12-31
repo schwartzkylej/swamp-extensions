@@ -4,8 +4,8 @@
  * `setSecret` writes a GitHub Actions secret (repository or environment)
  * sealed with GitHub's public key, `ensureRuleset` creates or updates a branch
  * ruleset, `ensureEnvironment` keeps a deployment environment open to listed
- * branches only, and `sync` refreshes the stored repository record. Calls go to the GitHub REST API with
- * `fetch`; the token comes from a vault.
+ * branches only, and `sync` refreshes the stored repository record. Calls go
+ * to the GitHub REST API with `fetch`; the token comes from a vault.
  *
  * @module
  */
@@ -61,11 +61,12 @@ const EnvironmentSchema = z.object({
 // Used in data instance names and URL paths, so keep it filesystem-safe.
 const SafeName = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 
-// A full ref would be prefixed again, as refs/heads/refs/heads/main.
+// A full ref would be prefixed again, as refs/heads/refs/heads/main. GitHub
+// reads * ? [ \ as patterns; git forbids them in branch names.
 const BranchName = z.string().min(1).regex(
   /^(?!refs\/)/,
   "Pass the short branch name, such as main, not a full ref such as refs/heads/main",
-);
+).regex(/^[^*?[\\]*$/, "Pass a branch name, not a pattern: no * ? [ or \\");
 
 const EnsureArgs = z.object({
   visibility: z.enum(["public", "private"]).describe(
@@ -132,12 +133,13 @@ const ApiRulesetDetail = z.object({
   target: z.string(),
   // Kept whole so unmanaged rules go back exactly as GitHub sent them.
   rules: z.array(z.looseObject({ type: z.string() })).default([]),
+  conditions: z.unknown().optional(),
   // Only sent to callers with write access to the ruleset.
   bypass_actors: z.array(z.unknown()).optional(),
 });
 const ApiEnvironment = z.object({
   deployment_branch_policy: z.object({ custom_branch_policies: z.boolean() })
-    .nullable(),
+    .nullish(),
   protection_rules: z.array(z.object({
     wait_timer: z.number().int().optional(),
     prevent_self_review: z.boolean().optional(),
@@ -360,6 +362,8 @@ export const behavior = {
         // GitHub stores secret names in upper case.
         const name = args.name.toUpperCase();
         const env = args.environment;
+        // GitHub environment names are case-insensitive; data names are not.
+        const envKey = env?.toLowerCase();
         const scope = env ? `environment ${env}` : "the repository";
         const base = env
           ? `${repoPath(ctx)}/environments/${env}/secrets`
@@ -387,7 +391,7 @@ export const behavior = {
         // Secret names hold no hyphen, so the two name forms cannot collide.
         const handle = await ctx.writeResource(
           "secret",
-          env ? `secret-${env}-${name}` : `secret-${name}`,
+          envKey ? `secret-${envKey}-${name}` : `secret-${name}`,
           {
             name,
             ...(env ? { environment: env } : {}),
@@ -465,8 +469,20 @@ export const behavior = {
               types: kept.map((r) => r.type).join(", "),
             });
           }
+          ctx.logger.info(
+            "Replacing {name}'s branch condition and rules {types}; they were {previous}",
+            {
+              name,
+              types: MANAGED_RULES.join(", "),
+              previous: JSON.stringify({
+                conditions: live.conditions,
+                rules: live.rules.filter((r) => MANAGED_RULES.includes(r.type)),
+              }),
+            },
+          );
           // GitHub's docs do not say an omitted bypass_actors is left alone,
-          // so send back the list it returned.
+          // so send back the list it returned. A missing list means no write
+          // access (the PUT then fails) or an empty list, which stays empty.
           saved = ApiRuleset.parse(
             await github(ctx, "PUT", path, {
               ...body,
@@ -570,7 +586,8 @@ export const behavior = {
         );
         const handle = await ctx.writeResource(
           "environment",
-          `environment-${name}`,
+          // GitHub environment names are case-insensitive; data names are not.
+          `environment-${name.toLowerCase()}`,
           { name, branches },
         );
         return { dataHandles: [handle] };

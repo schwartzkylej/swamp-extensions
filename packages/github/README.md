@@ -87,18 +87,23 @@ url: ${{ data.latest("my-repo", "repo").attributes.htmlUrl }}
   digits and underscores, must not start with a digit, and must not start with
   `GITHUB_`.
 - Branch arguments take the short name, such as `main`. A full ref such as
-  `refs/heads/main` is rejected.
+  `refs/heads/main` is rejected, and so are the pattern characters `*`, `?`, `[`
+  and `\`, which git does not allow in branch names.
 - `ensureRuleset` requires a pull request with no approvals (so a solo
   maintainer can merge) and does not require branches to be up to date. On
-  update it replaces its own four rule types and the branch condition, keeps
-  every other rule (and logs their types), and sends the existing bypass actors
-  back unchanged. It refuses to touch a same-named ruleset that targets tags or
-  pushes. Rulesets inherited from an organization are never matched or changed.
+  update it replaces its own four rule types and the branch condition (and logs
+  their previous values), keeps every other rule (and logs their types), and
+  sends the existing bypass actors back unchanged. Hand edits to those four
+  rules, such as a higher approval count, are overwritten. It refuses to touch a
+  same-named ruleset that targets tags or pushes. Rulesets inherited from an
+  organization are never matched or changed.
 - `ensureEnvironment` sets the environment's deployment branch policy to
   "selected branches" only when it is not already, and then keeps the reviewers
   and wait timer it had. It then deletes every branch or tag policy not in
   `branches` before adding the missing ones, and logs both lists. Environment
   names, like ruleset names, may hold letters, digits, hyphens and underscores.
+  GitHub treats environment names case-insensitively, so the `environment-` and
+  environment `secret-` data names use the lower-cased environment name.
 - `setSecret` with `environment` needs the environment to exist; run
   `ensureEnvironment` first.
 - Errors carry the HTTP status, GitHub's message and, when GitHub sends one, the

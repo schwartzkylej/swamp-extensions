@@ -1,7 +1,7 @@
 manifestVersion: 1
 name: "@kschwartz/github"
 version: "2026.12.31.1"
-description: "Manage a GitHub repository: create it with a fixed visibility, set Actions secrets sealed with the repo's public key, and keep a branch ruleset that requires a pull request and status checks."
+description: "Manage a GitHub repository: create it with a fixed visibility, set repository or environment Actions secrets sealed with GitHub's public key, keep a branch ruleset that requires a pull request and status checks, and limit a deployment environment to listed branches."
 license: MIT
 visibility: public
 repository: https://github.com/schwartzkylej/swamp-extensions
