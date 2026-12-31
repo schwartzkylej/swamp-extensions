@@ -1,0 +1,70 @@
+name: extensions
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensions-${{ github.ref }}
+  # Never cancel a main run mid-publish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SWAMP_NO_UPDATE_CHECK: "1"
+  SWAMP_NO_INBOX_NOTICE: "1"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # fetch-depth 0 also fetches the publish tags the gate diffs against.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install swamp at the version .swamp.yaml pins
+        run: scripts/ci_install_swamp.sh
+
+      - name: Lint gate scripts
+        run: shellcheck scripts/*.sh
+
+      # The repository secret is a read-only (extensions:read) key: enough for the dry run, not for a push.
+      - name: Gate rejects bad packages
+        env:
+          SWAMP_API_KEY: ${{ secrets.SWAMP_API_KEY }}
+        run: scripts/gate_test.sh
+
+      - name: Gate every package
+        env:
+          SWAMP_API_KEY: ${{ secrets.SWAMP_API_KEY }}
+        run: scripts/gate.sh
+
+  publish:
+    needs: gate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Only main can use this environment; its SWAMP_API_KEY (extensions:push) overrides the read-only repository key.
+    environment: publish
+    permissions:
+      contents: write # create the publish tags
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install swamp at the version .swamp.yaml pins
+        run: scripts/ci_install_swamp.sh
+
+      - name: Publish, tag, and confirm the registry grade
+        env:
+          SWAMP_API_KEY: ${{ secrets.SWAMP_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/gate.sh --publish

@@ -1,0 +1,11 @@
+type: '@kschwartz/github/repo'
+typeVersion: 2026.12.31.1
+id: 8abdd6bf-4955-499a-a253-fcfc1a1feab9
+name: swamp-extensions
+version: 1
+tags: {}
+globalArguments:
+  owner: schwartzkylej
+  name: swamp-extensions
+  token: '${{ vault.get(onepassword, "swamp-extensions-github/credential") }}'
+methods: {}

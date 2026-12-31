@@ -1,0 +1,86 @@
+id: 30099889-74f6-449b-b609-2baee217a20a
+name: github-bootstrap
+description: Set up the public GitHub repo, its publish environment, CI's swamp keys and the main ruleset
+tags: {}
+vaults: [onepassword]
+jobs:
+  - name: main
+    description: Each step is idempotent; they run in order because they share one behavior's lock
+    steps:
+      - name: ensure
+        description: Create schwartzkylej/swamp-extensions as a public repo if it is missing
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: ensure
+          inputs:
+            visibility: public
+            description: Personal swamp extensions, published to @kschwartz
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+      - name: ensure-publish-environment
+        description: Keep the publish environment open to main only
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: ensureEnvironment
+          inputs:
+            name: publish
+            branches: [main]
+        dependsOn:
+          - step: ensure
+            condition:
+              type: succeeded
+        weight: 0
+        allowFailure: false
+      - name: set-publish-key
+        description: Store the @kschwartz push key as the publish environment's SWAMP_API_KEY
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: setSecret
+          inputs:
+            name: SWAMP_API_KEY
+            environment: publish
+            value: ${{ vault.get(onepassword, "swamp-extensions-ci/credential") }}
+        dependsOn:
+          - step: ensure-publish-environment
+            condition:
+              type: succeeded
+        weight: 0
+        allowFailure: false
+      - name: set-read-key
+        description: Store the read-only key as the repository's SWAMP_API_KEY, which pull-request runs use
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: setSecret
+          inputs:
+            name: SWAMP_API_KEY
+            value: ${{ vault.get(onepassword, "swamp-extensions-ci-read/credential") }}
+        dependsOn:
+          - step: set-publish-key
+            condition:
+              type: succeeded
+        weight: 0
+        allowFailure: false
+      - name: ensure-ruleset
+        description: Require a pull request and a passing gate check on main
+        task:
+          type: behavior
+          behavior: swamp-extensions
+          methodName: ensureRuleset
+          inputs:
+            name: protect-main
+            branch: main
+            requiredChecks: [gate]
+        dependsOn:
+          - step: set-read-key
+            condition:
+              type: succeeded
+        weight: 0
+        allowFailure: false
+    dependsOn: []
+    weight: 0
+version: 1

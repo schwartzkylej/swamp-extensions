@@ -1,0 +1,6 @@
+id: 704bb1ec-9478-4793-bffb-b4e98592e5d1
+name: onepassword
+type: '@swamp/1password'
+config:
+  op_vault: Private
+createdAt: '2026-12-31T19:14:18.669Z'
