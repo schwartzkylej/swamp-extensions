@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Hold every extension package to swamp's A grade. With --publish, push each
-# package whose version is not yet published and wait for the registry's grade.
+# Hold every extension package to swamp's A grade.
 #
 #   scripts/gate.sh [--publish] [<package-dir>...]   (default: every packages/*/)
 #
-# GATE_BASE (optional): a commit to diff against. A package whose version is
-# already published but whose files changed since GATE_BASE fails.
+# A package whose version is already published must match the tag
+# <dir>/v<version> on the commit that published it; any change since needs a
+# version bump. With --publish (CI on main only), push each unpublished
+# package, tag the commit, and require the registry's grade A for every
+# package's published version.
 set -euo pipefail
 
 publish=false
@@ -31,21 +33,26 @@ if [[ ! -x $deno ]]; then
   echo "swamp doctor extensions gave no runnable denoPath (got '$deno')" >&2
   exit 1
 fi
-base=${GATE_BASE:-}
 
 failures=()
 to_publish=()
+to_confirm=()
+declare -A names versions tags
 fail() {
   failures+=("$1")
   echo "FAIL $1: $2" >&2
 }
-field() { sed -n -E "s/^$1:[[:space:]]*\"?([^\"[:space:]]+)\"?[[:space:]]*\$/\\1/p" "$2"; }
 
 for pkg in "$@"; do
   pkg=${pkg%/}
   m=$pkg/manifest.yaml
   if [[ ! -f $m ]]; then
     fail "$pkg" "no manifest.yaml"
+    continue
+  fi
+  version=$(sed -n -E 's/^version:[[:space:]]*"?([^"[:space:]]+)"?[[:space:]]*$/\1/p' "$m")
+  if [[ ! $version =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+    fail "$pkg" "can't read a CalVer version from $m (got '$version'); write it as version: \"YYYY.MM.DD.N\" with nothing after it"
     continue
   fi
 
@@ -61,14 +68,23 @@ for pkg in "$@"; do
     fail "$pkg" "grade $grade, want A; not earned: $(jq -c '[.factors[]? | select(.status != "earned" and .status != "provisional") | .id]' <<<"$q")"
   fi
 
-  version=$(field version "$m")
-  published=$(swamp extension version --manifest "$m" --json | jq -r '.currentPublished // ""')
-  if [[ $version == "$published" ]]; then
+  v=$(swamp extension version --manifest "$m" --json)
+  names[$pkg]=$(jq -r '.extensionName // ""' <<<"$v")
+  if [[ -z ${names[$pkg]} ]]; then
+    fail "$pkg" "swamp extension version gave no extensionName for $m"
+    continue
+  fi
+  versions[$pkg]=$version
+  tags[$pkg]=${pkg##*/}/v$version
+  if [[ $(jq -r '.currentPublished // ""' <<<"$v") == "$version" ]]; then
     # A published version can't be re-pushed, so the dry run's registry checks would only report version-exists.
-    if [[ -n $base ]] && git -C "$root" rev-parse -q --verify "$base^{commit}" >/dev/null &&
-      ! git -C "$root" diff --quiet "$base" -- "$pkg"; then
-      fail "$pkg" "changed since $base, but $version is already published: bump the manifest version"
+    tag=${tags[$pkg]}
+    if ! git -C "$root" rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
+      fail "$pkg" "$version is published but tag $tag is missing: tag the commit that published it"
+    elif ! git -C "$root" diff --quiet "refs/tags/$tag" -- "$pkg"; then
+      fail "$pkg" "changed since $tag, but $version is already published: bump the manifest version"
     fi
+    to_confirm+=("$pkg")
     continue
   fi
 
@@ -86,28 +102,44 @@ if ((${#failures[@]})); then
   exit 1
 fi
 echo "gate passed: $*"
-if ! $publish || ((${#to_publish[@]} == 0)); then
-  exit 0
-fi
+$publish || exit 0
 
+head=$(git -C "$root" rev-parse HEAD)
 for pkg in "${to_publish[@]}"; do
-  m=$pkg/manifest.yaml
-  name=$(field name "$m")
-  version=$(field version "$m")
-  swamp extension push "$m" --yes --json >/dev/null
-  # The registry scores asynchronously and verifies the repository after publish: wait up to 10 minutes for an A.
-  grade=pending
-  for _ in $(seq 40); do
-    info=$(swamp extension info "$name" --json)
-    if [[ $(jq -r .latestVersion <<<"$info") == "$version" ]]; then
-      grade=$(jq -r '.score.grade // "pending"' <<<"$info")
-      [[ $grade == A ]] && break
+  swamp extension push "$pkg/manifest.yaml" --yes --json >/dev/null
+  # Tag right after the push so a re-run knows this commit is what was published.
+  gh api "repos/${GITHUB_REPOSITORY:?--publish runs in CI}/git/refs" -f ref="refs/tags/${tags[$pkg]}" -f sha="$head" >/dev/null
+  echo "published ${names[$pkg]}@${versions[$pkg]}, tagged ${tags[$pkg]}"
+  to_confirm+=("$pkg")
+done
+
+# The registry scores asynchronously and verifies the repository after publish, so a
+# re-run checks already-published versions too: wait up to 10 minutes for every A.
+declare -A grades
+deadline=$((SECONDS + 600))
+pending=("${to_confirm[@]}")
+while ((${#pending[@]})); do
+  waiting=()
+  for pkg in "${pending[@]}"; do
+    grades[$pkg]=pending
+    # A failed lookup is retried, not fatal.
+    if info=$(swamp extension info "${names[$pkg]}" --json 2>/dev/null) &&
+      [[ $(jq -r .latestVersion <<<"$info") == "${versions[$pkg]}" ]]; then
+      grades[$pkg]=$(jq -r '.score.grade // "pending"' <<<"$info")
     fi
-    sleep 15
+    if [[ ${grades[$pkg]} == A ]]; then
+      echo "registry grade A: ${names[$pkg]}@${versions[$pkg]}"
+    else
+      waiting+=("$pkg")
+    fi
   done
-  if [[ $grade != A ]]; then
-    echo "FAIL $pkg: registry grade for $name@$version is $grade, want A" >&2
+  pending=("${waiting[@]}")
+  ((${#pending[@]})) || break
+  if ((SECONDS >= deadline)); then
+    for pkg in "${pending[@]}"; do
+      echo "FAIL $pkg: registry grade for ${names[$pkg]}@${versions[$pkg]} is ${grades[$pkg]}, want A" >&2
+    done
     exit 1
   fi
-  echo "published $name@$version, registry grade A"
+  sleep 15
 done

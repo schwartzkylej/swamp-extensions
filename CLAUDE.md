@@ -57,8 +57,9 @@ Personal swamp extensions, published **public** to the `@kschwartz` collective. 
 
 - Put one package in each `packages/<name>/`. It holds `manifest.yaml`, `README.md`, a copy of the root `LICENSE`, `extensions/behaviors/*.ts`, and a sibling `*_test.ts` for every source file. Add `quality.yaml` only to accept a warning on purpose, and give the reason.
 - Before a PR, `scripts/gate.sh` must pass. It runs deno check and test, requires grade A, and requires a dry-run push with no unresolved warnings. With no arguments it gates every package. CI runs the same script on each PR and publishes on merge to `main`.
-- A change to a published package needs a manifest version bump. Get the next version from `swamp extension version --manifest packages/<name>/manifest.yaml --json`.
+- A change to a published package needs a manifest version bump. The gate compares each published package with its publish tag, `<name>/v<version>`, which CI creates on publish. Get the next version from `swamp extension version --manifest packages/<name>/manifest.yaml --json`.
 - Record the adversarial review before the PR. The report lands in `.swamp-reviews/` (`SWAMP_EXTENSION_REVIEW_DIR`) and is committed. See the swamp skill's `references/extension/references/adversarial-review.md`.
-- `scripts/gate_test.sh` proves the gate rejects `testdata/bad`. Keep that fixture failing.
+- `scripts/gate_test.sh` proves the gate rejects `testdata/bad`, an unparseable version and a published version with no tag. Keep that fixture failing.
+- Run `swamp extension source add './packages/*'` once in a fresh clone so the repo's own behaviors (`swamp-extensions`) can load `@kschwartz/github`.
 - The root `.editorconfig` has `root = true`, so a home-level editorconfig can't change deno fmt. CI has none.
 - Work in a worktree under `.worktrees/`.
