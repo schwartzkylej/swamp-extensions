@@ -29,9 +29,16 @@ jobs:
           persist-credentials: false
 
       - name: Install swamp at the version .swamp.yaml pins
+        env:
+          # shortcut: the installer can't resolve a bare swampVersion (its pointer file 404s), so pin the full build; drop this once `-V <swampVersion>` works.
+          SWAMP_BUILD: 20261224.173344.0-sha.4c5928ce
         run: |
           version=$(sed -n 's/^swampVersion: *//p' .swamp.yaml)
-          curl -fsSL https://swamp.club/install.sh | sh -s -- -V "$version"
+          if [[ $SWAMP_BUILD != "$version"-sha.* ]]; then
+            echo "::error::SWAMP_BUILD $SWAMP_BUILD is not swampVersion $version; set it to the build \`swamp --version\` prints"
+            exit 1
+          fi
+          curl -fsSL https://swamp.club/install.sh | sh -s -- -V "$SWAMP_BUILD"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
       - name: Lint gate scripts
