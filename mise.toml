@@ -1,0 +1,3 @@
+[env]
+# The parent tree points swamp at another repo; this repo is its own swamp repository.
+SWAMP_REPO_DIR = "{{config_root}}"
