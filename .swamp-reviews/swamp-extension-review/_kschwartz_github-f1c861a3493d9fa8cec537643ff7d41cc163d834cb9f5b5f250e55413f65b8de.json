@@ -1,7 +1,7 @@
 {
   "extension": "@kschwartz/github",
   "version": "2026.12.31.2",
-  "reviewedAt": "2026-12-31T22:10:00Z",
+  "reviewedAt": "2026-12-31T23:05:00Z",
   "dimensions": [
     {
       "id": "credentials-secrets",

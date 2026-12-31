@@ -414,7 +414,6 @@ export const behavior = {
         ctx: Context,
       ) => {
         const { name, branch, requiredChecks } = args;
-        // With no checks listed, the check rule is not ours: leave it as it is.
         const managed = requiredChecks.length > 0
           ? MANAGED_RULES
           : MANAGED_RULES.filter((t) => t !== "required_status_checks");
